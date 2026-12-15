@@ -6183,7 +6183,9 @@ code {
 .guided-demo-start,
 .guided-demo-hero,
 .guided-demo-launch,
-.guided-demo-stop {
+.guided-demo-skip,
+.guided-demo-stop,
+.guided-demo-replay {
   pointer-events: auto;
 }
 .guided-demo-start {
@@ -6271,6 +6273,13 @@ code {
   font-weight: 700;
   padding: 1rem 1.4rem;
 }
+.guided-demo-skip {
+  width: 100%;
+  min-height: 2.75rem;
+  font-size: 1rem;
+  font-weight: 600;
+  padding: 0.75rem 1.2rem;
+}
 .guided-demo-auto {
   margin: 0;
   text-align: center;
@@ -6281,7 +6290,8 @@ code {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
-.guided-demo-stop {
+.guided-demo-stop,
+.guided-demo-replay {
   position: fixed;
   right: 1rem;
   bottom: 1rem;

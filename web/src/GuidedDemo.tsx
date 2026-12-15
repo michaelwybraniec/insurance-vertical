@@ -136,6 +136,8 @@ function queryArchLayout(label: string): HTMLElement | null {
   );
 }
 
+type DemoMode = 'intro' | 'running' | 'manual';
+
 export function GuidedDemo({
   companyId,
   onHome,
@@ -147,7 +149,7 @@ export function GuidedDemo({
   onFlash,
   onError,
 }: Props) {
-  const [running, setRunning] = useState(false);
+  const [mode, setMode] = useState<DemoMode>('intro');
   const [countdown, setCountdown] = useState(AUTO_START_SEC);
   const [cursor, setCursor] = useState<CursorState>({
     x: window.innerWidth / 2,
@@ -159,13 +161,26 @@ export function GuidedDemo({
   const cursorPos = useRef({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
   const startedRef = useRef(false);
   const autoUsedRef = useRef(false);
+  const modeRef = useRef<DemoMode>('intro');
+  modeRef.current = mode;
 
-  const stop = useCallback(() => {
+  const goManual = useCallback((flash?: string) => {
     abortRef.current?.abort();
     abortRef.current = null;
+    autoUsedRef.current = true;
+    startedRef.current = false;
     setCursor((c) => ({ ...c, visible: false, clicking: false }));
-    setRunning(false);
-  }, []);
+    setMode('manual');
+    if (flash) onFlash(flash);
+  }, [onFlash]);
+
+  const stop = useCallback(() => {
+    goManual('Tour stopped — click around freely.');
+  }, [goManual]);
+
+  const exploreMyself = useCallback(() => {
+    goManual('Explore freely — start the tour anytime from the corner.');
+  }, [goManual]);
 
   const moveCursorTo = useCallback(async (el: Element, signal: AbortSignal, pace: 'normal' | 'fast' = 'normal') => {
     const r = el.getBoundingClientRect();
@@ -200,13 +215,13 @@ export function GuidedDemo({
   );
 
   const run = useCallback(async () => {
-    if (running || startedRef.current) return;
+    if (modeRef.current === 'running' || startedRef.current) return;
     startedRef.current = true;
     autoUsedRef.current = true;
     const ac = new AbortController();
     abortRef.current = ac;
     const { signal } = ac;
-    setRunning(true);
+    setMode('running');
     setCountdown(0);
     onError(null);
     cursorPos.current = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
@@ -450,11 +465,11 @@ export function GuidedDemo({
         }
       }
 
-      onFlash('Tour done — Docs → enrol → Architecture → Cards. Explore freely.');
-      await pause(1800, signal);
+      onFlash('Tour done — click around freely, or replay from the corner.');
+      await pause(1200, signal);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
-        onFlash('Guided tour stopped.');
+        // stop() / exploreMyself already moved to manual + flashed.
       } else {
         const message = err instanceof Error ? err.message : String(err);
         onError(message);
@@ -463,11 +478,11 @@ export function GuidedDemo({
     } finally {
       if (abortRef.current === ac) abortRef.current = null;
       setCursor((c) => ({ ...c, visible: false, clicking: false }));
-      setRunning(false);
       startedRef.current = false;
+      // Keep manual if user stopped; otherwise land in manual so the overlay never blocks clicks.
+      if (modeRef.current === 'running') setMode('manual');
     }
   }, [
-    running,
     companyId,
     onHome,
     onDocs,
@@ -484,13 +499,13 @@ export function GuidedDemo({
   const runRef = useRef(run);
   runRef.current = run;
 
-  // Auto-start once after AUTO_START_SEC unless the visitor clicks sooner.
+  // Auto-start once after AUTO_START_SEC unless the visitor skips or starts sooner.
   useEffect(() => {
-    if (running || autoUsedRef.current) return;
+    if (mode !== 'intro' || autoUsedRef.current) return;
     setCountdown(AUTO_START_SEC);
     const startedAt = Date.now();
     const tick = window.setInterval(() => {
-      if (autoUsedRef.current) {
+      if (autoUsedRef.current || modeRef.current !== 'intro') {
         window.clearInterval(tick);
         return;
       }
@@ -506,12 +521,23 @@ export function GuidedDemo({
       }
     }, 250);
     return () => window.clearInterval(tick);
-  }, [running]);
+  }, [mode]);
+
+  // Escape stops the tour (or dismisses the intro) so the product is clickable.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (modeRef.current === 'running') stop();
+      else if (modeRef.current === 'intro') exploreMyself();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [stop, exploreMyself]);
 
   return (
     <div className="guided-demo-root">
-      {!running && (
-        <div className="guided-demo-start" aria-hidden={false}>
+      {mode === 'intro' && (
+        <div className="guided-demo-start">
           <div className="guided-demo-start-bg" aria-hidden />
           <div className="guided-demo-hero">
             <p className="guided-demo-hello">Hello</p>
@@ -523,14 +549,21 @@ export function GuidedDemo({
             <button type="button" className="btn guided-demo-launch" onClick={() => void run()}>
               Start guided tour
             </button>
+            <button
+              type="button"
+              className="btn secondary guided-demo-skip"
+              onClick={exploreMyself}
+            >
+              Explore myself
+            </button>
             <p className="guided-demo-auto" aria-live="polite">
-              Starts automatically in <strong>{countdown}s</strong>
+              Starts automatically in <strong>{countdown}s</strong> · Esc to skip
             </p>
           </div>
         </div>
       )}
 
-      {running && (
+      {mode === 'running' && (
         <>
           {cursor.visible && (
             <div
@@ -550,9 +583,19 @@ export function GuidedDemo({
             </div>
           )}
           <button type="button" className="btn secondary compact guided-demo-stop" onClick={stop}>
-            Stop tour
+            Stop tour · click freely
           </button>
         </>
+      )}
+
+      {mode === 'manual' && (
+        <button
+          type="button"
+          className="btn secondary compact guided-demo-replay"
+          onClick={() => void run()}
+        >
+          Replay tour
+        </button>
       )}
     </div>
   );
